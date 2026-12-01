@@ -1,61 +1,63 @@
-from copy import deepcopy
-from datetime import datetime, timezone
-from typing import Any
-
+from sqlalchemy.orm import Session
+from app.models.task import Tasks
+from sqlalchemy import select
+from app.models.user import User
 
 class TaskRepository:
-    def __init__(self):
-        self._tasks: dict[int, dict[str, Any]] = {}
-        self._next_id = 1
+    def __init__(self, db: Session):
+        # self._tasks: dict[int, dict[str, Any]] = {}
+        # self._next_id = 1
+        self.db = db
 
-    def create(self, data: dict) -> dict:
-        task = {
-            "id": self._next_id,
-            **data,
-            "created_at": datetime.now(timezone.utc),
-            "updated_at": datetime.now(timezone.utc),
-        }
+    def create(self, data: dict) -> Tasks:
+        task = Tasks(**data)
+        self.db.add(task)
+        self.db.commit()
+        self.db.refresh(task)
 
-        self._tasks[self._next_id] = task
-        self._next_id += 1
+        return task
 
-        return deepcopy(task)
+    def get_all(self) -> list[Tasks]:
+        statement = select(Tasks).order_by(Tasks.id)
+        return list(self.db.scalars(statement).all())
 
-    def get_all(self) -> list[dict]:
-        return [deepcopy(task) for task in self._tasks.values()]
+    def get_task_by_id(self, task_id: int) -> Tasks | None:
+        return self.db.get(Tasks, task_id)
 
-    def get_task_by_id(self, task_id: int) -> dict | None:
-        task = self._tasks.get(task_id)
-        return deepcopy(task) if task is not None else None
+    def get_task_by_assignee(self, user_id: int | None = None) -> list[Tasks]:
+        statement = select(Tasks).where(Tasks.assigned_to == user_id)
+        return list(self.db.scalars(statement.order_by(Tasks.id)).all())
 
-    def get_task_by_assignee(self, user_id: int | None = None) -> list[dict]:
-        if user_id is None:
-            return [deepcopy(task) for task in self._tasks.values()]
-
-        return [
-            deepcopy(task)
-            for task in self._tasks.values()
-            if task.get("assigned_to") == user_id
-        ]
-
-    def update_task(self, task_id: int, data: dict) -> dict | None:
-        task = self._tasks.get(task_id)
+    def update_task(self, task_id: int, data: dict) -> Tasks | None:
+        task = self.get_task_by_id(task_id)
 
         if task is None:
             return None
 
-        task.update(data)
-        task["updated_at"] = datetime.now(timezone.utc)
+        for field, value in data.items():
+            setattr(task, field, value)
 
-        return deepcopy(task)
+        self.db.commit()
+        self.db.refresh(task)
+        
+        return task
 
     def delete_task(self, task_id: int) -> bool:
-        if task_id not in self._tasks:
+        task = self.get_task_by_id(task_id)
+
+        if task is None:
             return False
-
-        del self._tasks[task_id]
-
+    
+        self.db.delete(task)
+        self.db.commit()
+    
         return True
 
-
-
+    def get_tasks_by_department(self, department: str) -> list[Tasks]:
+        statement = (
+            select(Tasks)
+            .join(User, Tasks.assigned_to == User.id)
+            .where(User.department == department)
+            .order_by(Tasks.id)
+        )
+        return list(self.db.scalars(statement).all())

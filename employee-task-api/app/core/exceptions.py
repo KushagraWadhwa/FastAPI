@@ -3,10 +3,14 @@ class AppException(Exception):
         self.message = message
         super().__init__(message)
 
-
 class NotFoundError(AppException):
     pass
 
-
 class ConflictError(AppException):
+    pass
+
+class AuthenticationError(AppException):
+    pass
+
+class AuthorizationError(AppException):
     pass
